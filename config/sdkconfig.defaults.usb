@@ -4,3 +4,8 @@
 #   idf.py -DSDKCONFIG_DEFAULTS="config/sdkconfig.defaults;config/sdkconfig.defaults.esp32s3;config/sdkconfig.defaults.usb" build
 
 CONFIG_AUDIO_OUTPUT_USB=y
+
+# A source only. The chip layer enables a UAC speaker as well, whose unused
+# OUT endpoint made macOS re-select both streaming interfaces several times
+# a second; each re-open of the mic interface drops audio.
+CONFIG_UAC_SPEAKER_CHANNEL_NUM=0
