@@ -66,6 +66,12 @@
 /* Reads come every 10 ms; a longer pause means the host closed the stream. */
 #define USB_HOST_IDLE_US 50000U
 
+/* Hold the IN FIFO at half its depth by giving the host a few frames more
+ * or fewer than the nominal packet: the supply then follows the host's
+ * clock.  Gain 1/64 per packet, at most 8 frames either way. */
+#define USB_FIFO_SERVO_SHIFT 6
+#define USB_FIFO_SERVO_MAX   8
+
 static volatile bool flush_requested = false;
 static volatile int source_rate = 44100;
 static volatile bool resample_reinit_needed = false;
@@ -89,7 +95,8 @@ static int64_t s_drain_base_us;
 static uint64_t s_drain_frames;
 static volatile uint32_t s_last_read_us;
 static volatile bool s_host_reading;
-static bool s_refilling; /* consumer only */
+static bool s_refilling;   /* consumer only */
+static int32_t s_fifo_acc; /* consumer only, Q16 frames */
 
 /* The *_locked helpers expect s_lock to be held. */
 
@@ -152,17 +159,47 @@ static bool host_reading(void) {
          ((uint32_t)esp_timer_get_time() - s_last_read_us) < USB_HOST_IDLE_US;
 }
 
+static int32_t fifo_servo(uint32_t count, uint32_t depth, uint32_t len) {
+  /* Our packet goes in just after this reading: aim half a packet low. */
+  const int32_t target = (int32_t)(depth / 2U) - (int32_t)(len / 2U);
+  const int32_t err_frames = (target - (int32_t)count) / FRAME_BYTES;
+  s_fifo_acc +=
+      (int32_t)(((int64_t)err_frames * 65536) >> USB_FIFO_SERVO_SHIFT);
+  int32_t delta = s_fifo_acc / 65536;
+  if (delta > USB_FIFO_SERVO_MAX) {
+    delta = USB_FIFO_SERVO_MAX;
+  } else if (delta < -USB_FIFO_SERVO_MAX) {
+    delta = -USB_FIFO_SERVO_MAX;
+  }
+  s_fifo_acc -= delta * 65536;
+  if (s_fifo_acc > USB_FIFO_SERVO_MAX * 65536) {
+    s_fifo_acc = USB_FIFO_SERVO_MAX * 65536;
+  } else if (s_fifo_acc < -USB_FIFO_SERVO_MAX * 65536) {
+    s_fifo_acc = -USB_FIFO_SERVO_MAX * 65536;
+  }
+  return delta;
+}
+
 /* ── USB UAC input callback ───────────────────────────────────────────
  * Called by the UAC mic task every 10 ms while the host has the stream
- * open. */
+ * open.  buf is the component's mic buffer, a whole FIFO deep, so a packet
+ * slightly longer than len fits. */
 
 static esp_err_t usb_input_cb(uint8_t *buf, size_t len, size_t *bytes_read,
                               void *cb_ctx) {
   const int64_t now = esp_timer_get_time();
-  const uint32_t fifo_frames = usb_fifo_frames();
-  const uint32_t want = (uint32_t)(len / FRAME_BYTES);
+  uint32_t fifo_count = 0;
+  uint32_t fifo_free = 0;
+  const bool have_fifo = usb_uac_in_fifo(&fifo_count, &fifo_free);
+  const uint32_t fifo_frames = fifo_count / FRAME_BYTES;
   const bool starting =
       !s_host_reading || ((uint32_t)now - s_last_read_us) >= USB_HOST_IDLE_US;
+  if (starting) {
+    s_fifo_acc = 0;
+  }
+  const int32_t delta =
+      have_fifo ? fifo_servo(fifo_count, fifo_count + fifo_free, len) : 0;
+  const uint32_t want = (uint32_t)((int32_t)(len / FRAME_BYTES) + delta);
 
   /* What a ring that ran dry must refill to: the lead less the FIFO. */
   const uint32_t lead_target =
@@ -188,6 +225,11 @@ static esp_err_t usb_input_cb(uint8_t *buf, size_t len, size_t *bytes_read,
     drain_set_locked(now, keep + fifo_frames);
     s_host_reading = true;
     s_refilling = false;
+  } else if (delta > 0) {
+    s_drain_frames =
+        s_drain_frames > (uint64_t)delta ? s_drain_frames - (uint64_t)delta : 0;
+  } else if (delta < 0) {
+    s_drain_frames += (uint64_t)(-delta);
   }
 
   if (s_refilling && ring_fill_locked() >= ring_target) {
@@ -210,7 +252,7 @@ static esp_err_t usb_input_cb(uint8_t *buf, size_t len, size_t *bytes_read,
     memset(buf + ((size_t)got * FRAME_BYTES), 0,
            (size_t)(want - got) * FRAME_BYTES);
   }
-  *bytes_read = len;
+  *bytes_read = (size_t)want * FRAME_BYTES;
   return ESP_OK;
 }
 
