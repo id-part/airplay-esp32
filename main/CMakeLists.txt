@@ -182,3 +182,17 @@ if(CONFIG_USB_AUDIO_SINK AND CONFIG_USB_DEVICE_UAC_AS_PART)
         "${COMPONENT_DIR}/usb/usb_descriptors.c"
         "${COMPONENT_DIR}/usb/usb_hid_control.c")
 endif()
+
+# The USB output reads TinyUSB's IN FIFO; like the HID files above, that code
+# has to be compiled into the TinyUSB target to see tusb.h.
+if(CONFIG_AUDIO_OUTPUT_USB)
+    idf_build_get_property(build_components BUILD_COMPONENTS)
+    if(tinyusb IN_LIST build_components)
+        set(tinyusb_name tinyusb)
+    else()
+        set(tinyusb_name espressif__tinyusb)
+    endif()
+    idf_component_get_property(tusb_lib ${tinyusb_name} COMPONENT_LIB)
+    target_include_directories(${tusb_lib} PRIVATE "${COMPONENT_DIR}/usb")
+    target_sources(${tusb_lib} PRIVATE "${COMPONENT_DIR}/usb/usb_uac_in.c")
+endif()

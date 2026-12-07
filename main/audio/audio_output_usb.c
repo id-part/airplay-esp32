@@ -11,6 +11,11 @@
  *
  * Uses the espressif/usb_device_uac managed component which handles all
  * USB descriptor, endpoint, and class-level protocol details.
+ *
+ * The playback task never waits for the host: it paces itself on a drain
+ * clock and writes into a ring that overwrites its oldest audio, so the
+ * stream keeps going while nobody reads it.  The first read of a new
+ * stream trims the ring back to the working depth.
  */
 
 #include "audio_output.h"
@@ -20,18 +25,21 @@
 #include "audio_resample.h"
 #include "led.h"
 #include "esp_check.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/ringbuf.h"
 #include "freertos/task.h"
 #include "rtsp_server.h"
 #include "usb_device_uac.h"
+#include "usb_uac_in.h"
 #include <stdlib.h>
 #include <string.h>
 
 #define TAG           "audio_usb"
 #define OUTPUT_RATE   CONFIG_OUTPUT_SAMPLE_RATE_HZ
 #define FRAME_SAMPLES 352
+#define FRAME_BYTES   4 /* stereo 16-bit */
 
 #if CONFIG_OUTPUT_SAMPLE_RATE_HZ != CONFIG_UAC_SAMPLE_RATE
 #error \
@@ -48,32 +56,161 @@
 #define PLAYBACK_CORE 1
 #endif
 
-/* Ring buffer bridging the playback task (producer) and the USB input
- * callback (consumer).  Sized for ~50 ms of stereo 16-bit audio.       */
-#define USB_RINGBUF_BYTES \
-  ((size_t)(OUTPUT_RATE) / 10 * 4) /* ~100 ms stereo 16-bit */
+/* How far ahead of the host the producer stays, counting the ring, the
+ * component's mic buffer and TinyUSB's IN FIFO.  The ring dips ~20 ms below
+ * this before the producer's next 10 ms tick tops it up. */
+#define USB_TARGET_LEAD_US 60000
 
-static RingbufHandle_t s_ringbuf;
+#define USB_RING_FRAMES ((uint32_t)OUTPUT_RATE / 10U) /* 100 ms */
+
+/* Reads come every 10 ms; a longer pause means the host closed the stream. */
+#define USB_HOST_IDLE_US 50000U
+
 static volatile bool flush_requested = false;
 static volatile int source_rate = 44100;
 static volatile bool resample_reinit_needed = false;
 
-/* ── USB UAC input callback (pull model) ──────────────────────────────
- * Called by the UAC stack when the host requests audio data.
- * We fill buf from the ring buffer; on underrun we send silence.       */
+/* ── Ring and drain clock ─────────────────────────────────────────────
+ * The ring counts frames with free-running read/write indices.  The
+ * producer may overwrite, which moves the read index, so both sides work
+ * under one spinlock.
+ *
+ * The drain clock is the instant the last queued frame reaches the host:
+ * the host drains everything queued at OUTPUT_RATE, so each append moves it
+ * out by the chunk's duration.  The scheduler reads it as the pipeline
+ * depth.  Measuring the ring and FIFO instead swings by a 10 ms packet,
+ * which the drift servo mistakes for clock error. */
+
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
+static int16_t *s_ring;
+static uint32_t s_ring_r;
+static uint32_t s_ring_w;
+static int64_t s_drain_base_us;
+static uint64_t s_drain_frames;
+static volatile uint32_t s_last_read_us;
+static volatile bool s_host_reading;
+static bool s_refilling; /* consumer only */
+
+/* The *_locked helpers expect s_lock to be held. */
+
+static int64_t drain_end_us_locked(void) {
+  return s_drain_base_us +
+         (int64_t)((s_drain_frames * 1000000ULL) / (uint64_t)OUTPUT_RATE);
+}
+
+static void drain_append_locked(int64_t now, size_t frames) {
+  if (drain_end_us_locked() <= now) {
+    s_drain_base_us = now;
+    s_drain_frames = 0;
+  }
+  s_drain_frames += frames;
+}
+
+static void drain_set_locked(int64_t now, uint32_t queued_frames) {
+  s_drain_base_us = now;
+  s_drain_frames = queued_frames;
+}
+
+static uint32_t ring_fill_locked(void) {
+  return s_ring_w - s_ring_r;
+}
+
+static void ring_copy_in_locked(const int16_t *src, uint32_t frames) {
+  uint32_t at = s_ring_w % USB_RING_FRAMES;
+  uint32_t first = USB_RING_FRAMES - at;
+  if (first > frames) {
+    first = frames;
+  }
+  memcpy(&s_ring[at * 2U], src, (size_t)first * FRAME_BYTES);
+  memcpy(s_ring, &src[first * 2U], (size_t)(frames - first) * FRAME_BYTES);
+  s_ring_w += frames;
+}
+
+static void ring_copy_out_locked(uint8_t *dst, uint32_t frames) {
+  uint32_t at = s_ring_r % USB_RING_FRAMES;
+  uint32_t first = USB_RING_FRAMES - at;
+  if (first > frames) {
+    first = frames;
+  }
+  memcpy(dst, &s_ring[at * 2U], (size_t)first * FRAME_BYTES);
+  memcpy(dst + ((size_t)first * FRAME_BYTES), s_ring,
+         (size_t)(frames - first) * FRAME_BYTES);
+  s_ring_r += frames;
+}
+
+static uint32_t usb_fifo_frames(void) {
+  uint32_t count = 0;
+  uint32_t remaining = 0;
+  if (!usb_uac_in_fifo(&count, &remaining)) {
+    return 0;
+  }
+  return count / FRAME_BYTES;
+}
+
+static bool host_reading(void) {
+  return s_host_reading &&
+         ((uint32_t)esp_timer_get_time() - s_last_read_us) < USB_HOST_IDLE_US;
+}
+
+/* ── USB UAC input callback ───────────────────────────────────────────
+ * Called by the UAC mic task every 10 ms while the host has the stream
+ * open. */
 
 static esp_err_t usb_input_cb(uint8_t *buf, size_t len, size_t *bytes_read,
                               void *cb_ctx) {
-  size_t item_size = 0;
-  void *data = xRingbufferReceiveUpTo(s_ringbuf, &item_size, 0, len);
-  if (data && item_size > 0) {
-    memcpy(buf, data, item_size);
-    vRingbufferReturnItem(s_ringbuf, data);
-    *bytes_read = item_size;
-  } else {
-    memset(buf, 0, len);
-    *bytes_read = len;
+  const int64_t now = esp_timer_get_time();
+  const uint32_t fifo_frames = usb_fifo_frames();
+  const uint32_t want = (uint32_t)(len / FRAME_BYTES);
+  const bool starting =
+      !s_host_reading || ((uint32_t)now - s_last_read_us) >= USB_HOST_IDLE_US;
+
+  /* What a ring that ran dry must refill to: the lead less the FIFO. */
+  const uint32_t lead_target =
+      (uint32_t)(((uint64_t)USB_TARGET_LEAD_US * OUTPUT_RATE) / 1000000ULL);
+  const uint32_t ring_target =
+      lead_target > fifo_frames + want ? lead_target - fifo_frames : want;
+
+  uint32_t got = 0;
+  portENTER_CRITICAL(&s_lock);
+  if (starting) {
+    /* Keep what the drain clock says is still due, so the audio the
+     * scheduler timed plays when it expects. */
+    int64_t lead_us = drain_end_us_locked() - now;
+    uint32_t lead_frames =
+        lead_us > 0 ? (uint32_t)(((uint64_t)lead_us * OUTPUT_RATE) / 1000000ULL)
+                    : 0U;
+    uint32_t keep = lead_frames > fifo_frames ? lead_frames - fifo_frames : 0;
+    uint32_t fill = ring_fill_locked();
+    if (keep > fill) {
+      keep = fill;
+    }
+    s_ring_r += fill - keep;
+    drain_set_locked(now, keep + fifo_frames);
+    s_host_reading = true;
+    s_refilling = false;
   }
+
+  if (s_refilling && ring_fill_locked() >= ring_target) {
+    s_refilling = false;
+    drain_set_locked(now, ring_fill_locked() + fifo_frames);
+  }
+  if (!s_refilling) {
+    got = ring_fill_locked();
+    if (got > want) {
+      got = want;
+    }
+    ring_copy_out_locked(buf, got);
+    /* Ran dry: send silence until the ring is back at working depth. */
+    s_refilling = got < want;
+  }
+  s_last_read_us = (uint32_t)now;
+  portEXIT_CRITICAL(&s_lock);
+
+  if (got < want) {
+    memset(buf + ((size_t)got * FRAME_BYTES), 0,
+           (size_t)(want - got) * FRAME_BYTES);
+  }
+  *bytes_read = len;
   return ESP_OK;
 }
 
@@ -111,6 +248,51 @@ static void apply_volume(int16_t *buf, size_t n) {
 
 /* ── Playback task ─────────────────────────────────────────────────── */
 
+/* Append, overwriting the oldest audio if the ring is full.  An overwrite
+ * while the host reads means the drain clock is off: re-sync it. */
+static void ring_append(const int16_t *src, uint32_t frames) {
+  const int64_t now = esp_timer_get_time();
+  const bool reading = host_reading();
+  const uint32_t fifo_frames = reading ? usb_fifo_frames() : 0U;
+  if (frames > USB_RING_FRAMES) {
+    src += (size_t)(frames - USB_RING_FRAMES) * 2U;
+    frames = USB_RING_FRAMES;
+  }
+  portENTER_CRITICAL(&s_lock);
+  uint32_t fill = ring_fill_locked();
+  uint32_t over =
+      fill + frames > USB_RING_FRAMES ? fill + frames - USB_RING_FRAMES : 0U;
+  s_ring_r += over;
+  ring_copy_in_locked(src, frames);
+  if (over > 0 && reading) {
+    drain_set_locked(now, ring_fill_locked() + fifo_frames);
+  } else {
+    drain_append_locked(now, frames);
+  }
+  portEXIT_CRITICAL(&s_lock);
+}
+
+static void ring_flush(void) {
+  const int64_t now = esp_timer_get_time();
+  const uint32_t fifo_frames = host_reading() ? usb_fifo_frames() : 0U;
+  portENTER_CRITICAL(&s_lock);
+  s_ring_r = s_ring_w;
+  drain_set_locked(now, fifo_frames);
+  portEXIT_CRITICAL(&s_lock);
+}
+
+static void wait_for_room(void) {
+  while (true) {
+    portENTER_CRITICAL(&s_lock);
+    int64_t lead_us = drain_end_us_locked() - esp_timer_get_time();
+    portEXIT_CRITICAL(&s_lock);
+    if (lead_us < USB_TARGET_LEAD_US) {
+      return;
+    }
+    vTaskDelay(1);
+  }
+}
+
 static void playback_task(void *arg) {
   int16_t *pcm = malloc((size_t)(FRAME_SAMPLES + 1) * 2 * sizeof(int16_t));
   int16_t *silence = calloc((size_t)FRAME_SAMPLES * 2, sizeof(int16_t));
@@ -132,13 +314,12 @@ static void playback_task(void *arg) {
     if (flush_requested) {
       flush_requested = false;
       audio_resample_reset();
-      /* Drain the ring buffer */
-      size_t item_size;
-      void *item;
-      while ((item = xRingbufferReceive(s_ringbuf, &item_size, 0)) != NULL) {
-        vRingbufferReturnItem(s_ringbuf, item);
-      }
+      ring_flush();
     }
+
+    /* Wait before rendering: the scheduler asks for the playout time while
+     * rendering, and the chunk is appended right after. */
+    wait_for_room();
 
     size_t samples = audio_output_read_source(pcm, FRAME_SAMPLES + 1);
     if (samples > 0) {
@@ -151,16 +332,10 @@ static void playback_task(void *arg) {
       }
       apply_volume(play_buf, play_samples * 2);
       led_audio_feed(play_buf, play_samples);
-
-      size_t bytes = play_samples * 4; /* stereo 16-bit */
-      xRingbufferSend(s_ringbuf, play_buf, bytes, portMAX_DELAY);
-      taskYIELD();
+      ring_append(play_buf, (uint32_t)play_samples);
     } else {
       led_audio_feed(silence, FRAME_SAMPLES);
-      /* Feed silence to keep the USB stream flowing */
-      xRingbufferSend(s_ringbuf, silence, (size_t)FRAME_SAMPLES * 4,
-                      pdMS_TO_TICKS(10));
-      vTaskDelay(1);
+      ring_append(silence, FRAME_SAMPLES);
     }
   }
 }
@@ -170,11 +345,14 @@ static void playback_task(void *arg) {
 esp_err_t audio_output_init(void) {
   ESP_LOGI(TAG, "Initialising USB UAC audio output (rate=%d)", OUTPUT_RATE);
 
-  s_ringbuf = xRingbufferCreate(USB_RINGBUF_BYTES, RINGBUF_TYPE_BYTEBUF);
-  if (!s_ringbuf) {
-    ESP_LOGE(TAG, "Failed to create ring buffer");
+  /* Internal RAM: both sides copy in and out under a spinlock. */
+  s_ring = heap_caps_malloc((size_t)USB_RING_FRAMES * FRAME_BYTES,
+                            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (!s_ring) {
+    ESP_LOGE(TAG, "Failed to allocate ring buffer");
     return ESP_ERR_NO_MEM;
   }
+  s_drain_base_us = esp_timer_get_time();
 
   uac_device_config_t uac_cfg = {
       .skip_tinyusb_init = false,
@@ -188,8 +366,8 @@ esp_err_t audio_output_init(void) {
   esp_err_t err = uac_device_init(&uac_cfg);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "UAC device init failed: %s", esp_err_to_name(err));
-    vRingbufferDelete(s_ringbuf);
-    s_ringbuf = NULL;
+    heap_caps_free(s_ring);
+    s_ring = NULL;
     return err;
   }
 
@@ -219,6 +397,17 @@ uint32_t audio_output_get_hardware_latency_us(void) {
   return 2000;
 }
 
-/* The UAC driver exposes neither a transfer-completion cursor nor an underrun
- * count, and there is no channel routing to control, so the weak defaults in
- * audio_output_common.c cover the rest of the API. */
+bool audio_output_get_pipeline_us(int64_t *now_us, uint32_t *pipeline_us) {
+  portENTER_CRITICAL(&s_lock);
+  const int64_t now = esp_timer_get_time();
+  const int64_t queued_us = drain_end_us_locked() - now;
+  portEXIT_CRITICAL(&s_lock);
+  *now_us = now;
+  *pipeline_us = (uint32_t)(queued_us > 0 ? queued_us : 0) +
+                 audio_output_get_hardware_latency_us();
+  return true;
+}
+
+/* The UAC driver exposes no underrun count, and there is no channel routing
+ * to control, so the weak defaults in audio_output_common.c cover the rest of
+ * the API. */
