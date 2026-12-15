@@ -118,6 +118,7 @@ nav:
       - Amped-ESP32: boards/amped-esp32.md
       - Louder-ESP32: boards/louder-esp32.md
       - Seeed XIAO ESP32-C5: boards/xiao-esp32c5.md
+      - ThingPulse Pendrive S3: boards/thingpulse-pendrive-s3.md
       - Custom board: boards/custom.md
   - Features:
       - Bluetooth A2DP: features/bluetooth.md

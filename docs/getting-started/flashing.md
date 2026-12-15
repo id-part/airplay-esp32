@@ -106,6 +106,21 @@ build for its chip and choose or describe the board on the device's **Hardware**
       <span slot="not-allowed"></span>
     </esp-web-install-button>
 
+-   __ThingPulse Pendrive S3__
+
+    ESP32-S3 USB stick with no DAC: AirPlay audio leaves over USB, to a computer or a USB
+    amplifier.
+
+    <esp-web-install-button manifest="/airplay-esp32/firmware/thingpulse-pendrive-s3.json">
+      <button slot="activate" class="md-button md-button--primary">Install</button>
+      <span slot="unsupported">Your browser cannot flash over USB. Use Chrome, Edge or Opera on desktop.</span>
+      <span slot="not-allowed">Flashing needs a secure (HTTPS) connection.</span>
+    </esp-web-install-button><esp-web-install-button class="install-beta" manifest="/airplay-esp32/firmware/beta/thingpulse-pendrive-s3.json">
+      <button slot="activate" class="md-button md-button--beta">Install beta</button>
+      <span slot="unsupported"></span>
+      <span slot="not-allowed"></span>
+    </esp-web-install-button>
+
 </div>
 
 ### Amplifier boards

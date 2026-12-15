@@ -52,6 +52,7 @@ original ESP32.
 | [Louder-ESP32-S3-Pro](louder-esp32.md#louder-esp32-s3-pro) | ESP32-S3 | TAS5825M, TFT | — | yes | yes |
 | [Louder-ESP32-Mini](louder-esp32.md#louder-esp32-mini) | ESP32-S3 | TAS5805M, bridged | — | — | yes |
 | [Seeed XIAO ESP32-C5](xiao-esp32c5.md) | ESP32-C5 | External I2S | — | — | — |
+| [ThingPulse Pendrive S3](thingpulse-pendrive-s3.md) | ESP32-S3 | None: plays over USB | — | — | yes |
 | [Custom board](custom.md) | any | any | — | — | — |
 
 **Bluetooth Classic A2DP is only available on the original ESP32.** The ESP32-S3, S2 and

@@ -1,0 +1,12 @@
+{
+  "id": "thingpulse-pendrive-s3",
+  "name": "ThingPulse Pendrive S3",
+  "chip": "esp32s3",
+  "output": "usb",
+  "dac": {
+    "type": "none"
+  },
+  "led": {
+    "rgb": 5
+  }
+}

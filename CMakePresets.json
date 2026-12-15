@@ -72,6 +72,19 @@
       }
     },
     {
+      "name": "esp32s3-4m-usb",
+      "displayName": "esp32s3-4m-usb",
+      "description": "esp32s3 image, generic board",
+      "generator": "Ninja",
+      "binaryDir": "build/esp32s3-4m-usb",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG_DEFAULTS": "config/sdkconfig.defaults;config/sdkconfig.defaults.usb;config/sdkconfig.defaults.usb-4m",
+        "SDKCONFIG": "./build/esp32s3-4m-usb/sdkconfig",
+        "AIRPLAY_BOARD": ""
+      }
+    },
+    {
       "name": "esp32c5",
       "displayName": "esp32c5",
       "description": "esp32c5 image, generic board",
@@ -525,6 +538,19 @@
         "SDKCONFIG": "./build/louder-esp32-s3-mini-uac/sdkconfig",
         "AIRPLAY_BOARD": "louder-esp32-s3-mini"
       }
+    },
+    {
+      "name": "thingpulse-pendrive-s3",
+      "displayName": "thingpulse-pendrive-s3",
+      "description": "esp32s3-4m-usb image, board thingpulse-pendrive-s3",
+      "generator": "Ninja",
+      "binaryDir": "build/thingpulse-pendrive-s3",
+      "cacheVariables": {
+        "IDF_TARGET": "esp32s3",
+        "SDKCONFIG_DEFAULTS": "config/sdkconfig.defaults;config/sdkconfig.defaults.usb;config/sdkconfig.defaults.usb-4m",
+        "SDKCONFIG": "./build/thingpulse-pendrive-s3/sdkconfig",
+        "AIRPLAY_BOARD": "thingpulse-pendrive-s3"
+      }
     }
   ],
   "buildPresets": [
@@ -547,6 +573,10 @@
     {
       "name": "esp32s3-usb",
       "configurePreset": "esp32s3-usb"
+    },
+    {
+      "name": "esp32s3-4m-usb",
+      "configurePreset": "esp32s3-4m-usb"
     },
     {
       "name": "esp32c5",
@@ -687,6 +717,10 @@
     {
       "name": "louder-esp32-s3-mini-uac",
       "configurePreset": "louder-esp32-s3-mini-uac"
+    },
+    {
+      "name": "thingpulse-pendrive-s3",
+      "configurePreset": "thingpulse-pendrive-s3"
     }
   ]
 }

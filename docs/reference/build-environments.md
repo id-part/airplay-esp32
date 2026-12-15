@@ -18,6 +18,7 @@ preset of the same name. Both are generated from `config/targets.json` by
 | `esp32s3` | ESP32-S3 | 8 MB | Default. Adds the ST7789 TFT and the software EQ |
 | `esp32s3-uac` | ESP32-S3 | 8 MB | Enumerates as a [USB speaker](../features/usb-audio.md) |
 | `esp32s3-usb` | ESP32-S3 | 8 MB | Sends AirPlay audio out over USB instead of I2S; CI only |
+| `esp32s3-4m-usb` | ESP32-S3 | 4 MB | Quad PSRAM; AirPlay audio out over USB only. No DAC, display or Ethernet drivers, to fit 4 MB |
 | `esp32s3-jtag` | ESP32-S3 | 8 MB | PlatformIO only: `esp32s3`, uploaded over the built-in USB JTAG |
 | `esp32c5` | ESP32-C5 | 8 MB | 5 GHz Wi-Fi |
 | `esp32s31` | ESP32-S31 | 8 MB | Experimental, not built in CI |
@@ -65,6 +66,7 @@ Bluetooth, the firmware no longer fits their app slot.
 | `louder-esp32-s3-mini` | `esp32s3` | Louder-ESP32-S3-Mini | yes |
 | `amped-esparagus-plus-s3` | `esp32s3` | Amped-Esparagus-Plus-S3 | — |
 | `louder-esp32-s3-mini-uac` | `esp32s3-uac` | Louder-ESP32-S3-Mini, USB speaker as well | — |
+| `thingpulse-pendrive-s3` | `esp32s3-4m-usb` | ThingPulse Pendrive S3 | yes |
 
 "Published" builds get a prebuilt binary on every release and in the
 [browser installer](../getting-started/flashing.md), alongside the `esp32`, `esp32s2` and

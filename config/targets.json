@@ -34,6 +34,13 @@
         "config/sdkconfig.defaults.usb"
       ]
     },
+    "esp32s3-4m-usb": {
+      "target": "esp32s3",
+      "defaults": [
+        "config/sdkconfig.defaults.usb",
+        "config/sdkconfig.defaults.usb-4m"
+      ]
+    },
     "esp32c5": {
       "target": "esp32c5"
     },
@@ -180,6 +187,10 @@
     "louder-esp32-s3-mini-uac": {
       "board": "louder-esp32-s3-mini",
       "image": "esp32s3-uac"
+    },
+    "thingpulse-pendrive-s3": {
+      "image": "esp32s3-4m-usb",
+      "publish": true
     }
   }
 }

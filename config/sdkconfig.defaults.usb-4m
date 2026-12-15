@@ -1,0 +1,22 @@
+# USB-output image on an ESP32-S3 with 4 MB flash and quad PSRAM (an
+# ESP32-S3FH4R2, for example), such as the ThingPulse Pendrive S3. Layered
+# after the S3 chip defaults and config/sdkconfig.defaults.usb.
+
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="components/boards/partitions-4m.csv"
+CONFIG_SPIRAM_MODE_QUAD=y
+
+# A full S3 image is about 2.4 MB, and the 4 MB layout's app slot is 1.875 MB.
+# Audio leaves over USB, so nothing here can drive a DAC, and a USB stick has
+# no display or Ethernet: leave out what such a board could never use. LVGL
+# alone is about 460 KB.
+# CONFIG_DISPLAY_TFT is not set
+# CONFIG_DISPLAY_OLED is not set
+# CONFIG_ETH_W5500_ENABLED is not set
+# CONFIG_DAC_TAS57XX is not set
+# CONFIG_DAC_TAS58XX is not set
+# CONFIG_DAC_ES8311 is not set
+# CONFIG_DAC_PCM51XX is not set
+# CONFIG_DAC_ES8388 is not set
+# CONFIG_HUSB238A is not set
