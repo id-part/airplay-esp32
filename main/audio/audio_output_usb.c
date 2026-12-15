@@ -32,6 +32,7 @@
 #include "freertos/task.h"
 #include "rtsp_server.h"
 #include "usb_device_uac.h"
+#include "usb_bus.h"
 #include "usb_uac_in.h"
 #include <stdlib.h>
 #include <string.h>
@@ -412,6 +413,11 @@ esp_err_t audio_output_init(void) {
     s_ring = NULL;
     return err;
   }
+
+  /* A host that powers the board has been talking to the ROM's debug port
+   * since boot; make it enumerate us. 500 ms is well past any host's
+   * disconnect detection and its 100 ms attach debounce. */
+  usb_bus_reconnect(500);
 
   audio_resample_init(44100, OUTPUT_RATE, 2);
   ESP_LOGI(TAG, "USB UAC output ready");

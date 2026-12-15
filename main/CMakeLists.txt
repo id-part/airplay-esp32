@@ -194,7 +194,9 @@ if(CONFIG_AUDIO_OUTPUT_USB)
     endif()
     idf_component_get_property(tusb_lib ${tinyusb_name} COMPONENT_LIB)
     target_include_directories(${tusb_lib} PRIVATE "${COMPONENT_DIR}/usb")
-    target_sources(${tusb_lib} PRIVATE "${COMPONENT_DIR}/usb/usb_uac_in.c")
+    target_sources(${tusb_lib} PRIVATE
+        "${COMPONENT_DIR}/usb/usb_uac_in.c"
+        "${COMPONENT_DIR}/usb/usb_bus.c")
     # One nominal IN packet per USB frame, see usb_uac_in.c.
     target_link_libraries(${COMPONENT_LIB} INTERFACE
         "-Wl,--wrap=tu_fifo_read_n" "-Wl,--wrap=usbd_edpt_xfer")
