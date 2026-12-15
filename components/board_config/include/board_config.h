@@ -38,6 +38,9 @@ extern "C" {
 typedef enum {
   BOARD_OUTPUT_I2S = 0,
   BOARD_OUTPUT_SPDIF,
+  /** Audio leaves over USB only, so no I2S or S/PDIF pins. Only an image
+   *  built with CONFIG_AUDIO_OUTPUT_USB accepts it. */
+  BOARD_OUTPUT_USB,
 } board_output_t;
 
 typedef enum {
@@ -216,6 +219,7 @@ char *board_config_to_json(const board_config_t *cfg, bool pretty);
 char *board_config_diff_json(const board_config_t *base,
                              const board_config_t *cfg);
 
+const char *board_output_name(board_output_t output);
 const char *board_dac_type_name(board_dac_type_t type);
 const char *board_display_driver_name(board_display_driver_t driver);
 

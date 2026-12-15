@@ -34,7 +34,7 @@ static_assert(sizeof(board_support_t) == sizeof(int), "enum is not int");
 /* Index = enum value. The first name is the canonical one. */
 static const char *const k_support_names[] = {"none", "waveshare-s3-lcd154",
                                               NULL};
-static const char *const k_output_names[] = {"i2s", "spdif", NULL};
+static const char *const k_output_names[] = {"i2s", "spdif", "usb", NULL};
 static const char *const k_dac_names[] = {
     "none", "tas57xx", "tas58xx", "pcm51xx", "es8311", "es8388", NULL};
 static const char *const k_delay_names[] = {
@@ -43,6 +43,14 @@ static const char *const k_eth_names[] = {"none", "w5500", NULL};
 static const char *const k_display_names[] = {
     "none", "ssd1306", "sh1106", "ssd1309", "sh1107", "st7789", NULL};
 static const char *const k_bus_names[] = {"i2c", "spi", NULL};
+
+const char *board_output_name(board_output_t output) {
+  if ((unsigned)output <
+      (sizeof(k_output_names) / sizeof(k_output_names[0])) - 1) {
+    return k_output_names[output];
+  }
+  return "?";
+}
 
 const char *board_dac_type_name(board_dac_type_t type) {
   if ((unsigned)type < (sizeof(k_dac_names) / sizeof(k_dac_names[0])) - 1) {
@@ -618,7 +626,8 @@ bool board_config_validate(const board_config_t *cfg, uint64_t usable,
               "S/PDIF output needs spdif.dout")) {
       return false;
     }
-  } else if (!want(cfg->i2s.bck >= 0 && cfg->i2s.ws >= 0 && cfg->i2s.dout >= 0,
+  } else if (cfg->output == BOARD_OUTPUT_I2S &&
+             !want(cfg->i2s.bck >= 0 && cfg->i2s.ws >= 0 && cfg->i2s.dout >= 0,
                    err, err_len,
                    "I2S output needs i2s.bck, i2s.ws and "
                    "i2s.dout")) {
@@ -696,13 +705,12 @@ bool board_config_validate(const board_config_t *cfg, uint64_t usable,
 
   /* Every pin, once. A display on the DAC's I2C bus shares its pins. */
   uses_t u = {.count = 0};
-  bool i2s_out = cfg->output == BOARD_OUTPUT_I2S;
-  if (i2s_out) {
+  if (cfg->output == BOARD_OUTPUT_I2S) {
     use(&u, "i2s.mclk", cfg->i2s.mclk, true);
     use(&u, "i2s.bck", cfg->i2s.bck, true);
     use(&u, "i2s.ws", cfg->i2s.ws, true);
     use(&u, "i2s.dout", cfg->i2s.dout, true);
-  } else {
+  } else if (cfg->output == BOARD_OUTPUT_SPDIF) {
     use(&u, "spdif.dout", cfg->spdif.dout, true);
   }
   use(&u, "i2s.gnd", cfg->i2s.gnd, true);

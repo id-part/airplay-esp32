@@ -252,11 +252,26 @@ static void test_save_with_nvs_unavailable(void) {
   puts("Passed save with NVS unavailable: an error, not a crash");
 }
 
+static void test_usb_output_needs_usb_image(void) {
+  erase_flash();
+  flash_image("alpha");
+  boot();
+  /* The stub sdkconfig.h is an I2S image: "usb" passes the pin checks, but
+   * there is nothing here to play it. */
+  char err[96] = "";
+  assert(!board_config_save("alpha", "{\"output\":\"usb\"}", err,
+                            sizeof(err)));
+  assert(strstr(err, "USB") != NULL);
+  assert(stored_str("custom") == NULL);
+  puts("Passed USB output: refused by an image without it");
+}
+
 int main(void) {
   test_first_boot();
   test_image_switch_drops_changes();
   test_user_choice_survives();
   test_save_with_nvs_unavailable();
+  test_usb_output_needs_usb_image();
   puts("Board config store tests passed");
   return 0;
 }

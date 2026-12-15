@@ -51,7 +51,7 @@ DAC). This one describes an ESP32-S3 with a PCM5102A, two buttons and a status L
 
 | Section | Fields |
 | --- | --- |
-| top level | `name`, `chip`, `output` (`i2s` or `spdif`) |
+| top level | `name`, `chip`, `output` (`i2s`, `spdif`, or `usb` on a USB-output image) |
 | `i2s` | `bck`, `ws`, `dout`, `mclk`, `bits` (16 or 32), `gnd` and `vcc` (pins held low or high to power a DAC module) |
 | `spdif` | `dout` |
 | `i2c` | `sda`, `scl`, `recover` (clock out a stuck bus at boot) |

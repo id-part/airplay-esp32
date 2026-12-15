@@ -68,10 +68,12 @@ static bool bq_available(void);
 #endif
 
 /* The DAC the board config names: every DAC driver may be in the image, but
- * only this one's endpoints are served. */
+ * only this one's endpoints are served. Only the TAS drivers have any. */
+#if defined(CONFIG_DAC_TAS57XX) || defined(CONFIG_DAC_TAS58XX)
 static bool board_dac_is(board_dac_type_t type) {
   return board_config_get()->dac.type == type;
 }
+#endif
 
 #ifdef CONFIG_HUSB238A
 #include "husb238a.h"
@@ -1853,6 +1855,11 @@ static void add_board_drivers(cJSON *json) {
   cJSON_AddBoolToObject(drivers, "spdif", true);
 #else
   cJSON_AddBoolToObject(drivers, "spdif", false);
+#endif
+#ifdef CONFIG_AUDIO_OUTPUT_USB
+  cJSON_AddBoolToObject(drivers, "usb_output", true);
+#else
+  cJSON_AddBoolToObject(drivers, "usb_output", false);
 #endif
 }
 

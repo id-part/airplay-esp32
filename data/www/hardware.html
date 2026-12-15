@@ -72,7 +72,7 @@ function msg(id,txt,type){var e=$(id);e.className='msg '+(type||'');e.textConten
 var SECTIONS=[
  [null,'General',[
    ['name','Board name','text'],
-   ['output','Audio output','output','I2S to a DAC, or S/PDIF from one pin']]],
+   ['output','Audio output','output','I2S to a DAC, S/PDIF from one pin, or USB with no pins (USB firmware only)']]],
  ['i2s','I2S',[
    ['bck','Bit clock (BCK)','pin'],['ws','Word select (LRCK)','pin'],
    ['dout','Data out','pin'],['mclk','Master clock (MCLK)','pin'],
@@ -118,7 +118,7 @@ var SECTIONS=[
    ['max_volts','Highest voltage','int']]]
 ];
 var OPTIONS={
-  output:[['i2s','I2S'],['spdif','S/PDIF']],
+  output:[['i2s','I2S'],['spdif','S/PDIF'],['usb','USB']],
   bits:[['16','16-bit'],['32','32-bit']],
   dac:[['none','None (plain I2S)'],['tas57xx','TI TAS57xx'],['tas58xx','TI TAS58xx'],
        ['pcm51xx','TI PCM512x (I2C)'],['es8311','Everest ES8311'],['es8388','Everest ES8388']],
@@ -142,7 +142,8 @@ function allowed(list){
   if(list==='dac'&&d.dac)return OPTIONS.dac.filter(function(o){return d.dac.indexOf(o[0])>=0;});
   if(list==='display'&&d.display)return OPTIONS.display.filter(function(o){return d.display.indexOf(o[0])>=0;});
   if(list==='eth'&&!d.ethernet)return OPTIONS.eth.slice(0,1);
-  if(list==='output'&&!d.spdif)return OPTIONS.output.slice(0,1);
+  if(list==='output')return OPTIONS.output.filter(function(o){
+    return o[0]==='i2s'||(o[0]==='spdif'&&d.spdif)||(o[0]==='usb'&&d.usb_output);});
   return OPTIONS[list];
 }
 function sectionShown(sec){

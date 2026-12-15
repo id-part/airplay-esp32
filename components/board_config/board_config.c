@@ -27,6 +27,7 @@
 #include "esp_log.h"
 #include "esp_private/esp_gpio_reserve.h"
 #include "nvs.h"
+#include "sdkconfig.h"
 #include "soc/soc_caps.h"
 
 static const char TAG[] = "board_config";
@@ -105,6 +106,25 @@ static void compute_pin_masks(void) {
 /* Building a config                                                   */
 /* ------------------------------------------------------------------ */
 
+/* board_config_validate() against this chip's pins, then what only this
+ * image knows: the output backend is chosen at build time, and "usb" means
+ * nothing to an image without the USB one. The other way round is fine: a
+ * USB image sends audio over USB whatever the config's output says. */
+static bool check(const board_config_t *cfg, char *err, size_t err_len) {
+  if (!board_config_validate(cfg, s_usable, s_outputs, err, err_len)) {
+    return false;
+  }
+#ifndef CONFIG_AUDIO_OUTPUT_USB
+  if (cfg->output == BOARD_OUTPUT_USB) {
+    if (err && err_len) {
+      snprintf(err, err_len, "this firmware has no USB audio output");
+    }
+    return false;
+  }
+#endif
+  return true;
+}
+
 /* Preset @p id, then @p custom on top. false with @p err if unusable. */
 static bool build(const char *id, const char *custom, board_config_t *base,
                   board_config_t *out, char *err, size_t err_len) {
@@ -132,7 +152,7 @@ static bool build(const char *id, const char *custom, board_config_t *base,
                unknown);
     }
   }
-  return board_config_validate(out, s_usable, s_outputs, err, err_len);
+  return check(out, err, err_len);
 }
 
 static bool preset_is_generic(const char *id) {
@@ -242,8 +262,7 @@ void board_config_init(void) {
   ESP_LOGI(TAG, "Board: %s [%s%s, %s]", c->name[0] ? c->name : "(none)",
            s_preset, s_customised ? " + changes" : "", s_source);
   ESP_LOGI(TAG, "  output %s, DAC %s, display %s, ethernet %s",
-           c->output == BOARD_OUTPUT_SPDIF ? "S/PDIF" : "I2S",
-           board_dac_type_name(c->dac.type),
+           board_output_name(c->output), board_dac_type_name(c->dac.type),
            board_display_driver_name(c->display.driver),
            c->eth.type == BOARD_ETH_W5500 ? "W5500" : "none");
 }
@@ -345,7 +364,7 @@ bool board_config_build(const char *id, const char *overrides_json,
   return build(id, overrides_json, base, out, err, err_len);
 }
 
-/* For the web API: validate a candidate against this chip's pins. */
+/* For the web API: validate a candidate against this chip and image. */
 bool board_config_check(const board_config_t *cfg, char *err, size_t err_len) {
-  return board_config_validate(cfg, s_usable, s_outputs, err, err_len);
+  return check(cfg, err, err_len);
 }

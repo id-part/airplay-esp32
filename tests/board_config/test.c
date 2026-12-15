@@ -303,6 +303,15 @@ static void test_validate(void) {
   c.i2s.bck = 15; /* unused when the output is S/PDIF */
   CHECK(valid(&c, err, sizeof(err)));
 
+  /* USB output needs no audio pins, and claims none. */
+  c = base_board();
+  c.output = BOARD_OUTPUT_USB;
+  c.i2s.bck = c.i2s.ws = c.i2s.dout = -1;
+  CHECK(valid(&c, err, sizeof(err)));
+  c.i2s.bck = 15;
+  c.spdif.dout = 15;
+  CHECK(valid(&c, err, sizeof(err)));
+
   c = base_board();
   c.buttons.rotary_a = 4;
   expect_invalid(&c, "rotary");
@@ -336,6 +345,7 @@ static void test_validate(void) {
 }
 
 static void test_names(void) {
+  CHECK(strcmp(board_output_name(BOARD_OUTPUT_USB), "usb") == 0);
   CHECK(strcmp(board_dac_type_name(BOARD_DAC_PCM51XX), "pcm51xx") == 0);
   CHECK(strcmp(board_display_driver_name(BOARD_DISPLAY_ST7789), "st7789") ==
         0);
