@@ -9,3 +9,11 @@ CONFIG_AUDIO_OUTPUT_USB=y
 # OUT endpoint made macOS re-select both streaming interfaces several times
 # a second; each re-open of the mic interface drops audio.
 CONFIG_UAC_SPEAKER_CHANNEL_NUM=0
+
+# Above every audio task (playback 9, RTP 7/8, decoder 6). The component's
+# default, 5, sits below the AAC decoder, whose bursts after an AirPlay 2
+# sender's send-ahead held the 10 ms mic task off for up to 26 ms: the IN
+# FIFO ran dry and macOS filled the gaps with stale samples from its own
+# ring. Both tasks only copy a packet, so they cost nothing up here.
+CONFIG_UAC_TINYUSB_TASK_PRIORITY=10
+CONFIG_UAC_MIC_TASK_PRIORITY=10
